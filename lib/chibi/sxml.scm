@@ -55,6 +55,10 @@
 (define void-elements
   '(area base br col embed hr img input keygen link meta param source track wbr))
 
+;; The contents of these elements are raw text in HTML: character
+;; references are not decoded in them, so escaping would change the text.
+(define raw-text-elements '(script style))
+
 (define (html-display-escaped-string x . o)
   (let* ((str (display-to-string x))
          (start 0)
@@ -91,6 +95,8 @@
 
 ;;> Render (valid, expanded) \var{sxml} as html.
 ;;> \var{@raw} tag is considered safe text and not processed or escaped.
+;;> Text inside \var{script} and \var{style} elements is written as is, since
+;;> HTML parses these as raw text and escaped text would not match the source.
 (define (sxml-display-as-html sxml . args)
   (let* ((out (if (null? args) (current-output-port) (car args)))
          (args (if (null? args) args (cdr args)))
@@ -100,11 +106,13 @@
     (let lp ((sxml (if (and (pair? sxml) (eq? '*TOP* (car sxml)))
                        (cdr sxml)
                        sxml))
-	     (depth 0))
+             (depth 0)
+             (raw? #f))
       (cond
        ((pair? sxml)
-        (let ((tag (car sxml))
-              (rest (cdr sxml)))
+        (let* ((tag (car sxml))
+               (rest (cdr sxml))
+               (child-raw? (and (memq tag raw-text-elements) #t)))
           (cond
            ((symbol? tag)
             (cond
@@ -124,7 +132,7 @@
 		(newline out)
 		(indent depth out))
 	      (display (html-tag->string tag (cdar rest)) out)
-	      (for-each (lambda (x) (lp x (+ 1 depth))) (cdr rest))
+              (for-each (lambda (x) (lp x (+ 1 depth) child-raw?)) (cdr rest))
 	      (unless (and (null? (cdr rest)) (memq tag void-elements))
                 (display "</" out) (display tag out) (display ">" out)))
              (else
@@ -132,12 +140,13 @@
 		(newline out)
 		(indent depth out))
 	      (display (html-tag->string tag '()) out)
-	      (for-each (lambda (x) (lp x (+ 1 depth))) rest)
+              (for-each (lambda (x) (lp x (+ 1 depth) child-raw?)) rest)
 	      (unless (and (null? rest) (memq tag void-elements))
                 (display "</" out) (display tag out) (display ">" out)))))
            (else
-            (for-each (lambda (x) (lp x (+ 1 depth))) sxml)))))
+            (for-each (lambda (x) (lp x (+ 1 depth) raw?)) sxml)))))
        ((null? sxml))
+       (raw? (display (display-to-string sxml) out))
        (else (html-display-escaped-string sxml out))))))
 
 ;;> Render \var{sxml} as \var{xml}.
